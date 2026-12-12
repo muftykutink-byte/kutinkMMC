@@ -3,8 +3,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { readFile, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { serve } from '@hono/node-server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import getPort from 'get-port';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   buildFrameAtPlan,
@@ -423,4 +427,68 @@ export async function runMcpServer(): Promise<void> {
   const server = buildMcpServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);
+}
+
+export interface HttpMcpServerOptions {
+  host?: string;
+  port?: number;
+  token?: string;
+}
+
+export interface HttpMcpServer {
+  url: string;
+  port: number;
+  stop: () => Promise<void>;
+}
+
+export function createHttpMcpApp(options: Pick<HttpMcpServerOptions, 'token'> = {}): Hono {
+  const app = new Hono();
+
+  app.get('/health', (c) => c.json({ ok: true }));
+
+  app.all('/mcp', async (c) => {
+    if (options.token) {
+      const authorization = c.req.header('authorization');
+      const bearer = authorization?.startsWith('Bearer ') ? authorization.slice(7) : undefined;
+      const headerToken = c.req.header('x-makemyclip-token');
+      if (bearer !== options.token && headerToken !== options.token) {
+        return c.json({ error: 'Unauthorized' }, 401);
+      }
+    }
+
+    if (!['POST', 'GET', 'DELETE'].includes(c.req.method)) {
+      c.header('Allow', 'GET, POST, DELETE');
+      return c.text('Method not allowed', 405);
+    }
+
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    const server = buildMcpServer();
+    await server.connect(transport);
+    return transport.handleRequest(c.req.raw);
+  });
+
+  return app;
+}
+
+export async function runHttpMcpServer(options: HttpMcpServerOptions = {}): Promise<HttpMcpServer> {
+  await ensureWorkspace();
+  const host = options.host ?? '127.0.0.1';
+  const port =
+    options.port ??
+    (await getPort({
+      port: [8787, 8788, 8789, 8790],
+      host,
+    }));
+  const app = createHttpMcpApp({ token: options.token });
+  const server = serve({ fetch: app.fetch, hostname: host, port });
+  const url = `http://${host}:${port}/mcp`;
+
+  return {
+    url,
+    port,
+    stop: () => new Promise<void>((resolveStop) => server.close(() => resolveStop())),
+  };
 }

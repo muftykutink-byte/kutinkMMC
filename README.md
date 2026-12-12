@@ -136,6 +136,19 @@ env = { MAKEMYCLIP_WORKSPACE = "/path/to/your/media", MAKEMYCLIP_WHISPER_MODEL =
 
 It is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.MakeMyClip/editor) as `io.github.MakeMyClip/editor`, so MCP clients that browse the registry can install it from there. The Claude Code skill auto-discovers triggers and shells out via `npx -y` on demand. The MCP server exposes the timeline tools (show / edit / check / transcribe / undo / redo / export), a `doctor` setup check and a `fonts` list of recommended caption fonts over stdio; media stays confined to `MAKEMYCLIP_WORKSPACE`, and `MAKEMYCLIP_WHISPER_MODEL` is only needed for transcription and captions. Everything runs locally and offline — no API key.
 
+**From n8n**
+
+Start the editor's Streamable HTTP MCP endpoint:
+
+```bash
+MAKEMYCLIP_WORKSPACE="/path/to/your/media" \
+MAKEMYCLIP_WHISPER_MODEL="/path/to/ggml-base.en.bin" \
+MAKEMYCLIP_MCP_TOKEN="replace-with-a-random-token" \
+npx -y @makemyclip/editor mcp --http --host 127.0.0.1 --port 8787
+```
+
+In n8n, add an MCP Client node and connect it to `http://127.0.0.1:8787/mcp`. If `MAKEMYCLIP_MCP_TOKEN` is set, add `Authorization: Bearer replace-with-a-random-token` to the node's headers. The default bind address is loopback-only. An n8n instance on another machine needs a private network/reverse proxy and `--host 0.0.0.0` only with the bearer token configured.
+
 **Optional: local transcription** (for editing by transcript, removing retakes, and captions):
 
 ```bash

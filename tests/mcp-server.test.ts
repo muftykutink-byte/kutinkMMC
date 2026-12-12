@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildMcpServer } from '../src/mcp/server.js';
+import { buildMcpServer, createHttpMcpApp } from '../src/mcp/server.js';
 import { appendOp } from '../src/session/store.js';
 import { historyBlockedMessage } from '../src/timeline/doc-op-log.js';
 import {
@@ -75,6 +75,66 @@ describe('MCP server', () => {
     } finally {
       await close();
     }
+  });
+
+  it('serves stateless Streamable HTTP MCP requests for n8n', async () => {
+    const app = createHttpMcpApp();
+    const response = await app.request('/mcp', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json, text/event-stream',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-11-25',
+          capabilities: {},
+          clientInfo: { name: 'n8n-test', version: '1.0.0' },
+        },
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await response.json()).toMatchObject({
+      jsonrpc: '2.0',
+      id: 1,
+      result: { serverInfo: { name: 'makemyclip-editor' } },
+    });
+  });
+
+  it('protects the HTTP MCP endpoint with a bearer token', async () => {
+    const app = createHttpMcpApp({ token: 'secret' });
+    const request = {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json, text/event-stream',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-11-25',
+          capabilities: {},
+          clientInfo: { name: 'n8n-test', version: '1.0.0' },
+        },
+      }),
+    };
+
+    expect((await app.request('/mcp', request)).status).toBe(401);
+    expect(
+      (
+        await app.request('/mcp', {
+          ...request,
+          headers: { ...request.headers, Authorization: 'Bearer secret' },
+        })
+      ).status,
+    ).toBe(200);
   });
 
   it('answers "is my setup OK?" with the doctor checks', async () => {

@@ -75,6 +75,9 @@ MCP (drive the editor from Claude Desktop / any MCP client — no API key):
   clip mcp                          Start the MCP server over stdio. Add it to your
                                     client's MCP config; it exposes the timeline tools
                                     (show / edit / undo / redo / export).
+  clip mcp --http [--host <host>] [--port <port>]
+                                    Start Streamable HTTP MCP for n8n or remote MCP clients.
+                                    Set MAKEMYCLIP_MCP_TOKEN for optional Bearer authentication.
 
 Setup:
   clip doctor [--json]              Check Node, FFmpeg and its filters, the workspace, the
@@ -120,6 +123,29 @@ async function main(argv: string[]): Promise<void> {
   // The MCP server speaks its protocol over stdio — branch BEFORE any stdout
   // (help/usage) so nothing pollutes the transport channel.
   if (command === 'mcp') {
+    const http = args.includes('--http');
+    if (http) {
+      const hostIndex = args.indexOf('--host');
+      const portIndex = args.indexOf('--port');
+      const host = hostIndex >= 0 ? args[hostIndex + 1] : undefined;
+      const portValue = portIndex >= 0 ? args[portIndex + 1] : undefined;
+      if ((hostIndex >= 0 && !host) || (portIndex >= 0 && !portValue)) {
+        process.stderr.write('Usage: clip mcp --http [--host <host>] [--port <port>]\n');
+        process.exit(1);
+      }
+      const port = portValue === undefined ? undefined : Number(portValue);
+      if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+        process.stderr.write('MCP HTTP port must be an integer from 1 to 65535.\n');
+        process.exit(1);
+      }
+      const { runHttpMcpServer } = await import('./mcp/server.js');
+      await runHttpMcpServer({
+        host,
+        port,
+        token: process.env.MAKEMYCLIP_MCP_TOKEN,
+      });
+      return;
+    }
     const { runMcpServer } = await import('./mcp/server.js');
     await runMcpServer();
     return;
